@@ -56,8 +56,8 @@ mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
 
 if [ ! -d "immortalwrt" ]; then
-    git clone --depth 1 -b "$IMMORTALWRT_VERSION" https://github.com/immortalwrt/immortalwrt.git
-    cd immortalwrt
+    git clone --depth 1 -b "$IMMORTALWRT_VERSION" https://github.com/VIKINGYFY/immortalwrt
+ Read and write permissions   cd immortalwrt
 else
     cd immortalwrt
     git fetch --depth 1 origin "$IMMORTALWRT_VERSION"
