@@ -61,8 +61,12 @@ jobs:
       - name: Update feeds
         run: |
           cd immortalwrt
+          sed -i '$a src-git smpackage https://github.com/kenzok8/small-package' feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          # 清理冲突包
+          rm -rf feeds/smpackage/{base-files,dnsmasq,firewall*,fullconenat,libnftnl,nftables,ppp,opkg,ucl,upx,vsftpd*,miniupnpd-iptables,wireless-regdb}
+          echo "feeds更新完成"
 
       - name: Fix recursive dependency
         run: |
