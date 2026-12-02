@@ -59,6 +59,7 @@ jobs:
 
       - name: Update feeds
         run: |
+         cd immortalwrt
          sed -i '/nikki/d' feeds.conf.default
          sed -i '/smartdns/d' feeds.conf.default
          echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
@@ -66,7 +67,6 @@ jobs:
          ./scripts/feeds update -a
          ./scripts/feeds install -a
          ./scripts/feeds list | grep -E "nikki|smartdns"
-
 
       - name: Fix recursive dependency
         run: |
