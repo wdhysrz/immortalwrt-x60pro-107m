@@ -63,7 +63,7 @@ jobs:
         run: |
           cd immortalwrt
           sed -i '/smartdns/d' feeds.conf.default
-   # 添加 daeuniverse 的官方 feed，里面包含 honk 和 luci 界面
+          # 添加 daeuniverse 的官方 feed，里面包含 honk 和 luci 界面
           echo "src-git dae https://github.com/daeuniverse/dae.git;main" >> feeds.conf.default
           echo "src-git smartdns https://github.com/pymumu/openwrt-smartdns.git;master" >> feeds.conf.default
           ./scripts/feeds update -a
