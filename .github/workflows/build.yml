@@ -48,20 +48,47 @@ jobs:
       - name: Apply filogic.mk patch
         run: |
           cd immortalwrt
-          python3 << 'PYEOF'
-          with open('target/linux/mediatek/image/filogic.mk', 'r') as f:
+          python3 - << 'PYEOF'
+          path = 'target/linux/mediatek/image/filogic.mk'
+          with open(path, 'r', encoding='utf-8') as f:
               content = f.read()
           marker = 'TARGET_DEVICES += ruijie_rg-x60-pro\n'
-          addition = '\ndefine Device/ruijie_rg-x60-pro-107m\n  DEVICE_VENDOR := Ruijie\n  DEVICE_MODEL := RG-X60 Pro\n  DEVICE_VARIANT := 107M (Yuzhii U-Boot Layout)\n  DEVICE_DTS := mt7986a-ruijie-rg-x60-pro-107m\n  DEVICE_DTS_DIR := ../dts\n  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\nendef\nTARGET_DEVICES += ruijie_rg-x60-pro-107m\n'
-          if marker in content:
-              content = content.replace(marker, marker + addition)
-              with open('target/linux/mediatek/image/filogic.mk', 'w') as f:
+          addition = '''
+          define Device/ruijie_rg-x60-pro-107m
+            DEVICE_VENDOR := Ruijie
+            DEVICE_MODEL := RG-X60 Pro
+            DEVICE_VARIANT := 107M (Yuzhii U-Boot Layout)
+            DEVICE_DTS := mt7986a-ruijie-rg-x60-pro-107m
+            DEVICE_DTS_DIR := ../dts
+            DEVICE_PACKAGES := kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware
+            IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+          endef
+          TARGET_DEVICES += ruijie_rg-x60-pro-107m
+          '''
+          if 'Device/ruijie_rg-x60-pro-107m' in content:
+              print('107m device definition already exists')
+          elif marker in content:
+              content = content.replace(marker, marker + addition, 1)
+              with open(path, 'w', encoding='utf-8') as f:
                   f.write(content)
               print('107m device definition added')
           else:
               print('ERROR: ruijie_rg-x60-pro definition not found')
               raise SystemExit(1)
           PYEOF
+
+      - name: Prepare honk from daeuniverse/openwrt-packages
+        run: |
+          git clone --depth 1 https://github.com/daeuniverse/openwrt-packages.git /tmp/dae-openwrt-packages
+          cp -r /tmp/dae-openwrt-packages/honk immortalwrt/package/honk
+
+          for pkg in luci-app-honk luci-lib-daeuniverse vmlinux-btf-builtin; do
+            if [ -d "/tmp/dae-openwrt-packages/$pkg" ]; then
+              cp -r "/tmp/dae-openwrt-packages/$pkg" "immortalwrt/package/$pkg"
+            fi
+          done
+
+          git clone --depth 1 https://github.com/daeuniverse/honk.git immortalwrt/package/honk/src
 
       - name: Update feeds
         run: |
@@ -92,21 +119,20 @@ jobs:
           CONFIG_PACKAGE_kmod-mt7986-firmware=y
           CONFIG_PACKAGE_mt7986-wo-firmware=y
           CONFIG_PACKAGE_smartdns=y
+          CONFIG_PACKAGE_honk=y
+          CONFIG_PACKAGE_vmlinux-btf-builtin=y
           CONFIG_PACKAGE_kmod-tun=y
           EOF
 
           if ./scripts/feeds list | awk '{print $1}' | grep -qx "luci-app-smartdns"; then
             echo "CONFIG_PACKAGE_luci-app-smartdns=y" >> .config
           fi
-          if ./scripts/feeds list | awk '{print $1}' | grep -qx "honk"; then
-            echo "CONFIG_PACKAGE_honk=y" >> .config
-          fi
-          if ./scripts/feeds list | awk '{print $1}' | grep -qx "luci-app-honk"; then
+          if [ -d "package/luci-app-honk" ] || ./scripts/feeds list | awk '{print $1}' | grep -qx "luci-app-honk"; then
             echo "CONFIG_PACKAGE_luci-app-honk=y" >> .config
           fi
 
           make defconfig
-          for s in CONFIG_PACKAGE_kmod-cfg80211 CONFIG_PACKAGE_kmod-mac80211 CONFIG_PACKAGE_kmod-mt7915e CONFIG_PACKAGE_smartdns; do
+          for s in CONFIG_PACKAGE_kmod-cfg80211 CONFIG_PACKAGE_kmod-mac80211 CONFIG_PACKAGE_kmod-mt7915e CONFIG_PACKAGE_smartdns CONFIG_PACKAGE_honk; do
             grep -q "^$s=y" .config || { echo "::error::missing $s=y"; exit 1; }
             echo "OK $s=y"
           done
@@ -167,7 +193,7 @@ jobs:
             - 设备: Ruijie RG-X60 Pro
             - SoC: MediaTek MT7986A (Filogic 830)
             - 布局: Yuzhii U-Boot 107M
-            - 类型: 纯净版 (Clean)
+            - 组件: Honk + SmartDNS
 
             ### 分区布局 (107M)
             | 分区 | 偏移 | 大小 |
