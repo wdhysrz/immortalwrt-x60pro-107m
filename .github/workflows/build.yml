@@ -75,7 +75,7 @@ jobs:
           cd immortalwrt
           ./scripts/feeds uninstall luci-app-weechat
           rm -rf package/feeds/luci/luci-app-weechat
-
+          
       - name: Load configuration
         run: |
           cd immortalwrt
