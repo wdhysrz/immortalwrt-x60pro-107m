@@ -48,28 +48,14 @@ jobs:
       - name: Apply filogic.mk patch
         run: |
           cd immortalwrt
-          python3 - << 'PYEOF'
-          path = 'target/linux/mediatek/image/filogic.mk'
-          with open(path, 'r', encoding='utf-8') as f:
+          python3 << 'PYEOF'
+          with open('target/linux/mediatek/image/filogic.mk', 'r') as f:
               content = f.read()
           marker = 'TARGET_DEVICES += ruijie_rg-x60-pro\n'
-          addition = '''
-define Device/ruijie_rg-x60-pro-107m
-  DEVICE_VENDOR := Ruijie
-  DEVICE_MODEL := RG-X60 Pro
-  DEVICE_VARIANT := 107M (Yuzhii U-Boot Layout)
-  DEVICE_DTS := mt7986a-ruijie-rg-x60-pro-107m
-  DEVICE_DTS_DIR := ../dts
-  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware
-  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += ruijie_rg-x60-pro-107m
-'''
-          if 'Device/ruijie_rg-x60-pro-107m' in content:
-              print('107m device definition already exists')
-          elif marker in content:
-              content = content.replace(marker, marker + addition, 1)
-              with open(path, 'w', encoding='utf-8') as f:
+          addition = '\ndefine Device/ruijie_rg-x60-pro-107m\n  DEVICE_VENDOR := Ruijie\n  DEVICE_MODEL := RG-X60 Pro\n  DEVICE_VARIANT := 107M (Yuzhii U-Boot Layout)\n  DEVICE_DTS := mt7986a-ruijie-rg-x60-pro-107m\n  DEVICE_DTS_DIR := ../dts\n  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\nendef\nTARGET_DEVICES += ruijie_rg-x60-pro-107m\n'
+          if marker in content:
+              content = content.replace(marker, marker + addition)
+              with open('target/linux/mediatek/image/filogic.mk', 'w') as f:
                   f.write(content)
               print('107m device definition added')
           else:
