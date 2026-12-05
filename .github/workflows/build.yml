@@ -15,7 +15,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout
+      - name: Checkout repo
         uses: actions/checkout@v4
 
       - name: Free disk space
@@ -23,65 +23,46 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           sudo docker image prune --all --force
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses5-dev libssl-dev python3-distutils python3-setuptools rsync swig unzip zlib1g-dev file wget python3-pyelftools libelf-dev ecj fastjar java-propose-classpath python3 time xsltproc docbook-utils fop dblatex xmlto genisoimage grub-common p7zip-full
 
-      - name: Clone ImmortalWrt source
+      - name: Clone ImmortalWrt source (clean)
         run: |
           rm -rf ./immortalwrt
           git clone --depth 1 -b ${{ github.event.inputs.version }} https://github.com/VIKINGYFY/immortalwrt.git
 
-      - name: Apply 107M layout DTS
-        run: |
-          cp mt7986a-ruijie-rg-x60-pro-107m.dts immortalwrt/target/linux/mediatek/dts/mt7986a-ruijie-rg-x60-pro-107m.dts
-
-      - name: Apply filogic.mk patch
+      - name: Inject DTS & append device entry to filogic.mk
         run: |
           cd immortalwrt
-          python3 << 'PYEOF'
-          with open('target/linux/mediatek/image/filogic.mk', 'r') as f:
-              content = f.read()
-          marker = 'TARGET_DEVICES += ruijie_rg-x60-pro\n'
-          addition = '\ndefine Device/ruijie_rg-x60-pro-107m\n  DEVICE_VENDOR := Ruijie\n  DEVICE_MODEL := RG-X60 Pro\n  DEVICE_VARIANT := 107M (Yuzhii U-Boot Layout)\n  DEVICE_DTS := mt7986a-ruijie-rg-x60-pro-107m\n  DEVICE_DTS_DIR := ../dts\n  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\nendef\nTARGET_DEVICES += ruijie_rg-x60-pro-107m\n'
-          if marker in content:
-              content = content.replace(marker, marker + addition)
-              with open('target/linux/mediatek/image/filogic.mk', 'w') as f:
-                  f.write(content)
-              print('107m device definition added')
-          else:
-              print('ERROR: ruijie_rg-x60-pro definition not found')
-              raise SystemExit(1)
-          PYEOF
+          cp ../mt7986a-ruijie-rg-x60-pro-107m.dts target/linux/mediatek/dts/mt7986a-ruijie-rg-x60-pro-107m.dts
 
-      # === 预置uci-defaults脚本：自动设置smartdns监听127.0.0.1:6053 ===
-            - name: Install uci-defaults preset
-        env:
-          SMART_DNS_INIT: |
-            #!/bin/sh
-            uci set smartdns.@server[0].port='6053'
-            uci set smartdns.@server[0].listen_addr='127.0.0.1'
-            uci del_list smartdns.@server[0].listen_addr='0.0.0.0'
-            uci add_list smartdns.@server[0].dns_server='223.5.5.5'
-            uci add_list smartdns.@server[0].dns_server='223.6.6.6'
-            uci add_list smartdns.@server[0].dns_server='119.29.29.29'
-            uci commit smartdns
-            /etc/init.d/smartdns restart
-            exit 0
+          # 使用sed在标记行之后追加设备定义，替代python heredoc
+          MARKER="TARGET_DEVICES += ruijie_rg-x60-pro"
+          CONTENT=$(cat <<'MK'
+
+define Device/ruijie_rg-x60-pro-107m
+  DEVICE_VENDOR := Ruijie
+  DEVICE_MODEL := RG-X60 Pro
+  DEVICE_VARIANT := 107M (Yuzhii U-Boot Layout)
+  DEVICE_DTS := mt7986a-ruijie-rg-x60-pro-107m
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += ruijie_rg-x60-pro-107m
+MK
+)
+          sed -i "/^${MARKER}/a ${CONTENT}" target/linux/mediatek/image/filogic.mk
+
+          echo "=== verify device ==="
+          grep ruijie_rg-x60-pro-107m target/linux/mediatek/image/filogic.mk
+          test -f target/linux/mediatek/dts/mt7986a-ruijie-rg-x60-pro-107m.dts
+
+      - name: Add third‑party feeds & diagnostic (only check, NO install now)
         run: |
           cd immortalwrt
-          mkdir -p package/base-files/files/etc/uci-defaults
-          printf '%s' "$SMART_DNS_INIT" > package/base-files/files/etc/uci-defaults/99-honk_smartdns
-          chmod +x package/base-files/files/etc/uci-defaults/99-honk_smartdns
-          echo "===== 99-honk_smartdns ====="
-          cat package/base-files/files/etc/uci-defaults/99-honk_smartdns
-
-      # === 更新feeds：加入daeuniverse(honk) + openwrt-smartdns ===
-      - name: Update feeds
-        run: |
-          cd immortalwrt
-          # 追加第三方feed
           echo "src-git daeuniverse https://github.com/daeuniverse/openwrt-feed-daeuniverse.git;main" >> feeds.conf.default
           echo "src-git smartdns https://github.com/pymumu/openwrt-smartdns.git;master" >> feeds.conf.default
 
@@ -89,33 +70,27 @@ jobs:
           rm -rf package/feeds/daeuniverse package/feeds/smartdns
 
           ./scripts/feeds update -a
-          test -f feeds/daeuniverse/Makefile || { echo "::error::daeuniverse feed拉取失败"; exit 1; }
-          test -f feeds/smartdns/Makefile || { echo "::error::smartdns feed拉取失败"; exit 1; }
 
-          ./scripts/feeds install -a
-          ./scripts/feeds list | grep -E "daeuniverse|smartdns"
+          echo "===== feeds search smartdns ====="
+          ./scripts/feeds search smartdns || true
+          echo "===== feeds search honk ====="
+          ./scripts/feeds search honk || true
+          echo "===== find Makefile ====="
+          find feeds -name Makefile | grep -E "smartdns|honk" || true
 
       - name: Fix recursive dependency
         run: |
           cd immortalwrt
-          ./scripts/feeds uninstall luci-app-weechat
+          ./scripts/feeds uninstall luci-app-weechat 2>/dev/null || true
           rm -rf package/feeds/luci/luci-app-weechat
 
-      # === .config：基础设备 + Honk + SmartDNS全套配置 ===
-      - name: Load configuration
+      - name: Load base config (pure base, no honk/smartdns yet)
         run: |
           cd immortalwrt
           printf 'CONFIG_TARGET_mediatek=y\nCONFIG_TARGET_mediatek_filogic=y\nCONFIG_TARGET_mediatek_filogic_DEVICE_ruijie_rg-x60-pro-107m=y\nCONFIG_PACKAGE_kmod-cfg80211=y\nCONFIG_PACKAGE_kmod-mac80211=y\nCONFIG_PACKAGE_kmod-mt76-core=y\nCONFIG_PACKAGE_kmod-mt7915e=y\nCONFIG_PACKAGE_kmod-mt7986-firmware=y\nCONFIG_PACKAGE_mt7986-wo-firmware=y\n' > .config
-          # Honk
-          printf 'CONFIG_PACKAGE_honk=y\nCONFIG_PACKAGE_luci-app-honk=y\nCONFIG_PACKAGE_luci-lib-daeuniverse=y\nCONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn=y\nCONFIG_PACKAGE_v2ray-geoip=y\nCONFIG_PACKAGE_v2ray-geosite=y\n' >> .config
-          # SmartDNS
-          printf 'CONFIG_PACKAGE_smartdns=y\nCONFIG_PACKAGE_luci-app-smartdns=y\nCONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y\n' >> .config
-          # 内核依赖
-          printf 'CONFIG_PACKAGE_ip-full=y\nCONFIG_PACKAGE_kmod-dummy=y\nCONFIG_PACKAGE_kmod-inet-diag=y\nCONFIG_PACKAGE_kmod-nft-socket=y\nCONFIG_PACKAGE_kmod-nft-tproxy=y\nCONFIG_PACKAGE_kmod-tun=y\n' >> .config
-
           make defconfig
 
-          for s in CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_smartdns CONFIG_PACKAGE_luci-app-smartdns; do
+          for s in CONFIG_PACKAGE_kmod-cfg80211 CONFIG_PACKAGE_kmod-mac80211 CONFIG_PACKAGE_kmod-mt7915e; do
             grep -q "^$s=y" .config || { echo "::error::missing $s=y"; exit 1; }
             echo "OK $s=y"
           done
@@ -139,56 +114,50 @@ jobs:
               if [ -n "$AH" ]; then
                 mkdir -p "$STG"
                 cp "$AH" "$STG/autoconf.h"
-                echo "Installed $AH -> $STG/autoconf.h"
               fi
             fi
             (make -j$(nproc) V=s 2>&1 || make -j1 V=s 2>&1) | tee -a build.log
           }
 
-      - name: Prepare artifacts
+      - name: Collect artifacts
         if: success()
         run: |
           mkdir -p output
           cp immortalwrt/bin/targets/mediatek/filogic/immortalwrt-*ruijie_rg-x60-pro-107m* output/
           cp immortalwrt/bin/targets/mediatek/filogic/*.buildinfo output/ || true
           cp immortalwrt/bin/targets/mediatek/filogic/sha256sums output/ || true
-          ls -lh output/
-          ls output/*sysupgrade.bin || { echo "::error::Firmware image missing!"; exit 1; }
+          ls -lh output
+          ls output/*sysupgrade.bin || { echo "::error::Firmware missing"; exit 1; }
 
-      - name: Upload artifacts
+      - name: Upload artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: immortalwrt-25.12-ruijie-x60-pro-107m
+          name: immortalwrt-25.12-x60pro107m
           path: output/
           retention-days: 30
 
-      - name: Create release
+      - name: Github Release
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v25.12-x60pro-107m-${{ github.run_number }}
-          name: ImmortalWrt 25.12 - Ruijie X60 PRO 107M (Honk+SmartDNS)
+          tag_name: v25.12-x60pro107m-${{ github.run_number }}
+          name: ImmortalWrt‑25.12 Ruijie X60‑Pro 107M (Diagnostic build)
           files: output/*
           body: |
-            ## ImmortalWrt 25.12 - 锐捷 X60 PRO (107M Yuzhii U‑Boot 布局)
-            - 设备: Ruijie RG‑X60 Pro
-            - SoC: MediaTek MT7986A (Filogic 830)
-            - 布局: Yuzhii U‑Boot 107M
-            - 代理: Honk(eBPF透明代理) + SmartDNS
-            ### 分区布局 (107M)
-            | 分区 | 偏移 | 大小 |
-            |------|------|------|
-            | BL2 | 0x000000 | 1MB |
-            | u‑boot‑env | 0x100000 | 512KB |
-            | Factory | 0x180000 | 2MB |
-            | FIP | 0x380000 | 2MB |
-            | ubi | 0x580000 | 107MB |
-            ### 刷机后配置
-            1. SmartDNS已预置监听 127.0.0.1#6053
-            2. Honk(Doona) → DNS设置，国内上游填写 `udp://127.0.0.1:6053`
+            ### ImmortalWrt‑25.12 锐捷 RG‑X60 Pro (107M Yuzhii‑U‑Boot)
+            SoC: MT7986A Filogic830
+            > 当前为诊断构建，feeds仅做检查，**尚未编译Honk/SmartDNS**
+            ### 分区
+            |分区|偏移|大小|
+            |----|----|----|
+            |BL2|0x000000|1MB|
+            |u‑boot‑env|0x100000|512KB|
+            |Factory|0x180000|2MB|
+            |FIP|0x380000|2MB|
+            |ubi|0x580000|107MB|
             ### 刷机说明
-            1. 确保已刷入 Yuzhii U‑Boot (107M布局)
-            2. 进入 U‑Boot failsafe WebUI (长按reset键)
-            3. 上传 *‑squashfs‑sysupgrade.bin 固件
-            4. 等待刷机完成并自动重启
+            1. 已刷Yuzhii U‑Boot 107M布局
+            2. 长按Reset进入Web failsafe
+            3. 上传 *‑sysupgrade.bin
+            4. 等待自动重启
