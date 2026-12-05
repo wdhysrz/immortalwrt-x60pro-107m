@@ -56,23 +56,26 @@ jobs:
           PYEOF
 
       # === 预置uci-defaults脚本：自动设置smartdns监听127.0.0.1:6053 ===
-      - name: Install uci-defaults preset
+            - name: Install uci-defaults preset
+        env:
+          SMART_DNS_INIT: |
+            #!/bin/sh
+            uci set smartdns.@server[0].port='6053'
+            uci set smartdns.@server[0].listen_addr='127.0.0.1'
+            uci del_list smartdns.@server[0].listen_addr='0.0.0.0'
+            uci add_list smartdns.@server[0].dns_server='223.5.5.5'
+            uci add_list smartdns.@server[0].dns_server='223.6.6.6'
+            uci add_list smartdns.@server[0].dns_server='119.29.29.29'
+            uci commit smartdns
+            /etc/init.d/smartdns restart
+            exit 0
         run: |
           cd immortalwrt
           mkdir -p package/base-files/files/etc/uci-defaults
-          cat > package/base-files/files/etc/uci-defaults/99-honk_smartdns <<'SCRIPT'
-#!/bin/sh
-uci set smartdns.@server[0].port='6053'
-uci set smartdns.@server[0].listen_addr='127.0.0.1'
-uci del_list smartdns.@server[0].listen_addr='0.0.0.0'
-uci add_list smartdns.@server[0].dns_server='223.5.5.5'
-uci add_list smartdns.@server[0].dns_server='223.6.6.6'
-uci add_list smartdns.@server[0].dns_server='119.29.29.29'
-uci commit smartdns
-/etc/init.d/smartdns restart
-exit 0
-SCRIPT
+          printf '%s' "$SMART_DNS_INIT" > package/base-files/files/etc/uci-defaults/99-honk_smartdns
           chmod +x package/base-files/files/etc/uci-defaults/99-honk_smartdns
+          echo "===== 99-honk_smartdns ====="
+          cat package/base-files/files/etc/uci-defaults/99-honk_smartdns
 
       # === 更新feeds：加入daeuniverse(honk) + openwrt-smartdns ===
       - name: Update feeds
