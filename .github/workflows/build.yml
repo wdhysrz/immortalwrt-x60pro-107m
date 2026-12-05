@@ -1,9 +1,9 @@
-name: Build ImmortalWrt 25.10 for Ruijie X60 PRO (107M)
+name: Build ImmortalWrt 25.12 for Ruijie X60 PRO (107M)
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'ImmortalWrt version'
+        description: 'ImmortalWrt branch'
         required: true
         default: 'owrt'
 env:
@@ -55,26 +55,42 @@ jobs:
               raise SystemExit(1)
           PYEOF
 
+      # === 预置uci-defaults脚本：自动设置smartdns监听127.0.0.1:6053 ===
+      - name: Install uci-defaults preset
+        run: |
+          cd immortalwrt
+          mkdir -p package/base-files/files/etc/uci-defaults
+          cat > package/base-files/files/etc/uci-defaults/99-honk_smartdns <<'SCRIPT'
+#!/bin/sh
+uci set smartdns.@server[0].port='6053'
+uci set smartdns.@server[0].listen_addr='127.0.0.1'
+uci del_list smartdns.@server[0].listen_addr='0.0.0.0'
+uci add_list smartdns.@server[0].dns_server='223.5.5.5'
+uci add_list smartdns.@server[0].dns_server='223.6.6.6'
+uci add_list smartdns.@server[0].dns_server='119.29.29.29'
+uci commit smartdns
+/etc/init.d/smartdns restart
+exit 0
+SCRIPT
+          chmod +x package/base-files/files/etc/uci-defaults/99-honk_smartdns
+
+      # === 更新feeds：加入daeuniverse(honk) + openwrt-smartdns ===
       - name: Update feeds
         run: |
-         cd immortalwrt
-         sed -i '/nikki/d' feeds.conf.default
-         sed -i '/smartdns/d' feeds.conf.default
-         sed -i '/daeuniverse/d' feeds.conf.default
-         echo "src-git daeuniverse https://github.com/daeuniverse/openwrt-feed-daeuniverse.git;main" >> feeds.conf.default
-         echo "src-git smartdns https://github.com/pymumu/openwrt-smartdns.git;master" >> feeds.conf.default
+          cd immortalwrt
+          # 追加第三方feed
+          echo "src-git daeuniverse https://github.com/daeuniverse/openwrt-feed-daeuniverse.git;main" >> feeds.conf.default
+          echo "src-git smartdns https://github.com/pymumu/openwrt-smartdns.git;master" >> feeds.conf.default
 
-         rm -rf feeds/daeuniverse feeds/daeuniverse.tmp feeds/smartdns feeds/smartdns.tmp
-         rm -rf package/feeds/daeuniverse package/feeds/smartdns
+          rm -rf feeds/daeuniverse feeds/daeuniverse.tmp feeds/smartdns feeds/smartdns.tmp
+          rm -rf package/feeds/daeuniverse package/feeds/smartdns
 
-         ./scripts/feeds update -a
+          ./scripts/feeds update -a
+          test -f feeds/daeuniverse/Makefile || { echo "::error::daeuniverse feed拉取失败"; exit 1; }
+          test -f feeds/smartdns/Makefile || { echo "::error::smartdns feed拉取失败"; exit 1; }
 
-         # 校验feed拉取完整
-         test -f feeds/daeuniverse/Makefile || { echo "::error::daeuniverse feed拉取失败"; exit 1; }
-         test -f feeds/smartdns/Makefile || { echo "::error::smartdns feed拉取失败"; exit 1; }
-
-         ./scripts/feeds install -a
-         ./scripts/feeds list | grep -E "daeuniverse|smartdns"
+          ./scripts/feeds install -a
+          ./scripts/feeds list | grep -E "daeuniverse|smartdns"
 
       - name: Fix recursive dependency
         run: |
@@ -82,22 +98,23 @@ jobs:
           ./scripts/feeds uninstall luci-app-weechat
           rm -rf package/feeds/luci/luci-app-weechat
 
+      # === .config：基础设备 + Honk + SmartDNS全套配置 ===
       - name: Load configuration
         run: |
           cd immortalwrt
           printf 'CONFIG_TARGET_mediatek=y\nCONFIG_TARGET_mediatek_filogic=y\nCONFIG_TARGET_mediatek_filogic_DEVICE_ruijie_rg-x60-pro-107m=y\nCONFIG_PACKAGE_kmod-cfg80211=y\nCONFIG_PACKAGE_kmod-mac80211=y\nCONFIG_PACKAGE_kmod-mt76-core=y\nCONFIG_PACKAGE_kmod-mt7915e=y\nCONFIG_PACKAGE_kmod-mt7986-firmware=y\nCONFIG_PACKAGE_mt7986-wo-firmware=y\n' > .config
           # Honk
-          printf 'CONFIG_PACKAGE_luci-app-honk=y\nCONFIG_PACKAGE_honk=y\nCONFIG_PACKAGE_luci-lib-daeuniverse=y\nCONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn=y\nCONFIG_PACKAGE_v2ray-geoip=y\nCONFIG_PACKAGE_v2ray-geosite=y\n' >> .config
-          # SmartDNS全套
+          printf 'CONFIG_PACKAGE_honk=y\nCONFIG_PACKAGE_luci-app-honk=y\nCONFIG_PACKAGE_luci-lib-daeuniverse=y\nCONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn=y\nCONFIG_PACKAGE_v2ray-geoip=y\nCONFIG_PACKAGE_v2ray-geosite=y\n' >> .config
+          # SmartDNS
           printf 'CONFIG_PACKAGE_smartdns=y\nCONFIG_PACKAGE_luci-app-smartdns=y\nCONFIG_PACKAGE_luci-i18n-smartdns-zh-cn=y\n' >> .config
-          # 公共依赖
+          # 内核依赖
           printf 'CONFIG_PACKAGE_ip-full=y\nCONFIG_PACKAGE_kmod-dummy=y\nCONFIG_PACKAGE_kmod-inet-diag=y\nCONFIG_PACKAGE_kmod-nft-socket=y\nCONFIG_PACKAGE_kmod-nft-tproxy=y\nCONFIG_PACKAGE_kmod-tun=y\n' >> .config
 
           make defconfig
 
-          for s in CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-smartdns CONFIG_PACKAGE_smartdns; do
-           grep -q "^$s=y" .config || { echo "::error::missing $s=y"; exit 1; }
-           echo "OK $s=y"
+          for s in CONFIG_PACKAGE_honk CONFIG_PACKAGE_luci-app-honk CONFIG_PACKAGE_smartdns CONFIG_PACKAGE_luci-app-smartdns; do
+            grep -q "^$s=y" .config || { echo "::error::missing $s=y"; exit 1; }
+            echo "OK $s=y"
           done
           grep "CONFIG_TARGET_mediatek_filogic_DEVICE_ruijie_rg-x60-pro-107m=y" .config
 
@@ -139,7 +156,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: immortalwrt-25.10-ruijie-x60-pro-107m
+          name: immortalwrt-25.12-ruijie-x60-pro-107m
           path: output/
           retention-days: 30
 
@@ -147,11 +164,11 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v25.10-x60pro-107m-${{ github.run_number }}
-          name: ImmortalWrt 25.10 - Ruijie X60 PRO 107M (Honk+SmartDNS)
+          tag_name: v25.12-x60pro-107m-${{ github.run_number }}
+          name: ImmortalWrt 25.12 - Ruijie X60 PRO 107M (Honk+SmartDNS)
           files: output/*
           body: |
-            ## ImmortalWrt 25.10 - 锐捷 X60 PRO (107M Yuzhii U‑Boot 布局)
+            ## ImmortalWrt 25.12 - 锐捷 X60 PRO (107M Yuzhii U‑Boot 布局)
             - 设备: Ruijie RG‑X60 Pro
             - SoC: MediaTek MT7986A (Filogic 830)
             - 布局: Yuzhii U‑Boot 107M
@@ -164,9 +181,9 @@ jobs:
             | Factory | 0x180000 | 2MB |
             | FIP | 0x380000 | 2MB |
             | ubi | 0x580000 | 107MB |
-            ### ⚠️刷机后必做配置，防止53端口冲突
-            1. SmartDNS设置监听地址 `127.0.0.1#6053`，**禁止监听53端口**
-            2. Honk(Dona) → DNS设置，国内上游DNS填写 `udp://127.0.0.1:6053`
+            ### 刷机后配置
+            1. SmartDNS已预置监听 127.0.0.1#6053
+            2. Honk(Doona) → DNS设置，国内上游填写 `udp://127.0.0.1:6053`
             ### 刷机说明
             1. 确保已刷入 Yuzhii U‑Boot (107M布局)
             2. 进入 U‑Boot failsafe WebUI (长按reset键)
